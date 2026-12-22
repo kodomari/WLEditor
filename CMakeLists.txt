@@ -22,11 +22,8 @@ if(ANDROID)
 else()
     set(SOURCES
         src/main.cpp
-        src/MainWindow.cpp
     )
-    set(HEADERS
-        src/MainWindow.h
-    )
+    set(HEADERS)
 endif()
 
 # プラットフォーム固有の設定
@@ -46,11 +43,31 @@ if(ANDROID)
     # Android用リソースは不要（Gradleが処理）
     
 else()
+    # 中核部分。Qt Core だけをリンクし、ウィジェットに依存できないようにする
+    add_library(wledit_core STATIC
+        src/core/EditorCore.cpp
+        src/core/EditorCore.h
+        src/core/EditorView.h
+        src/core/TextNavigation.cpp
+        src/core/TextNavigation.h
+    )
+    target_include_directories(wledit_core PUBLIC src)
+    target_link_libraries(wledit_core PUBLIC Qt6::Core)
+
+    # 画面（本体とテストの両方から使う）
+    add_library(wledit_ui STATIC
+        src/MainWindow.cpp
+        src/MainWindow.h
+        src/TextEditView.cpp
+        src/TextEditView.h
+    )
+    target_link_libraries(wledit_ui PUBLIC wledit_core Qt6::Widgets)
+
     # Ubuntu/Linux用の実行可能ファイルを作成
     add_executable(wledit ${SOURCES} ${HEADERS})
     
     # Qtライブラリをリンク
-    target_link_libraries(wledit Qt6::Core Qt6::Widgets)
+    target_link_libraries(wledit wledit_ui)
     
     # インストール設定
     install(TARGETS wledit DESTINATION bin)

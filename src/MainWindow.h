@@ -34,6 +34,9 @@
 #include <QWidget>
 #include <QProcess>
 
+#include "TextEditView.h"
+#include "core/EditorCore.h"
+
 class FindReplaceDialog;
 
 // カスタムテキストエディタクラス（WordStarキーバインド対応）
@@ -67,13 +70,9 @@ private:
     bool waitingForCtrlK;
     QTimer *resetTimer;
     
-    // 選択機能用
-    QTextCursor blockStartCursor;
-    bool blockMode;
-    
-    // クリップボード履歴
-    QStringList clipboardHistory;
-    int currentClipboardIndex;
+    // 編集機能の中核（カーソル移動、削除、ブロック選択、クリップボード履歴）
+    TextEditView view;
+    EditorCore core;
 };
 
 class MainWindow : public QMainWindow

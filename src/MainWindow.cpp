@@ -21,8 +21,8 @@ CustomTextEdit::CustomTextEdit(QWidget *parent)
     , useCharacterWrap(true)
     , waitingForCtrlQ(false)
     , waitingForCtrlK(false)
-    , blockMode(false)
-    , currentClipboardIndex(0)
+    , view(this)
+    , core(view)
 {
     updateWrapWidth();
     setAcceptRichText(false);
@@ -72,17 +72,7 @@ void CustomTextEdit::keyPressEvent(QKeyEvent *event)
 
     // ESCキーでブロックモードキャンセル
     if (event->key() == Qt::Key_Escape) {
-        if (blockMode) {
-            blockMode = false;
-            update();
-            QTextCursor cursor = textCursor();
-            cursor.clearSelection();
-            setTextCursor(cursor);
-            return;
-        } else if (textCursor().hasSelection()) {
-            QTextCursor cursor = textCursor();
-            cursor.clearSelection();
-            setTextCursor(cursor);
+        if (core.cancelSelection()) {
             return;
         } else if (waitingForCtrlQ || waitingForCtrlK) {
             resetTwoKeyMode();
@@ -123,81 +113,44 @@ void CustomTextEdit::keyPressEvent(QKeyEvent *event)
             }
             return;
         case Qt::Key_E: // 上へ
-            moveCursor(QTextCursor::Up);
-            if (blockMode) updateBlockSelection();
+            core.moveUp();
+            updateBlockSelection();
             return;
         case Qt::Key_S: // 左へ
-            moveCursor(QTextCursor::Left);
-            if (blockMode) updateBlockSelection();
+            core.moveLeft();
+            updateBlockSelection();
             return;
         case Qt::Key_D: // 右へ
-            moveCursor(QTextCursor::Right);
-            if (blockMode) updateBlockSelection();
+            core.moveRight();
+            updateBlockSelection();
             return;
         case Qt::Key_X: // 下へ
-            moveCursor(QTextCursor::Down);
-            if (blockMode) updateBlockSelection();
+            core.moveDown();
+            updateBlockSelection();
             return;
         case Qt::Key_R: // ページアップ
-            {
-                QFontMetrics fm(font());
-                int lineHeight = fm.height();
-                int visibleLines = viewport()->height() / lineHeight;
-                
-                QTextCursor cursor = textCursor();
-                for (int i = 0; i < visibleLines - 1; i++) {
-                    if (!cursor.movePosition(QTextCursor::Up)) break;
-                }
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.pageUp();
             return;
         case Qt::Key_C: // ページダウン
-            {
-                QFontMetrics fm(font());
-                int lineHeight = fm.height();
-                int visibleLines = viewport()->height() / lineHeight;
-                
-                QTextCursor cursor = textCursor();
-                for (int i = 0; i < visibleLines - 1; i++) {
-                    if (!cursor.movePosition(QTextCursor::Down)) break;
-                }
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.pageDown();
             return;
         case Qt::Key_G: // 右の文字を削除
-            {
-                QTextCursor cursor = textCursor();
-                cursor.deleteChar();
-            }
+            core.deleteCharacter();
             return;
         case Qt::Key_H: // 左の文字を削除
-            {
-                QTextCursor cursor = textCursor();
-                cursor.deletePreviousChar();
-            }
+            core.deletePreviousCharacter();
             return;
         case Qt::Key_T: // 単語の右部分を削除
-            {
-                QTextCursor cursor = textCursor();
-                cursor.movePosition(QTextCursor::EndOfWord, QTextCursor::KeepAnchor);
-                cursor.removeSelectedText();
-            }
+            core.deleteWordRight();
             return;
         case Qt::Key_Y: // 行全体削除
-            {
-                QTextCursor cursor = textCursor();
-                cursor.select(QTextCursor::LineUnderCursor);
-                cursor.removeSelectedText();
-                cursor.deleteChar();
-            }
+            core.deleteRow();
             return;
         case Qt::Key_A: // 単語の左へ
-            moveCursor(QTextCursor::PreviousWord);
+            core.moveWordLeft();
             return;
         case Qt::Key_F: // 単語の右へ
-            moveCursor(QTextCursor::NextWord);
+            core.moveWordRight();
             return;
        case Qt::Key_Q: // Ctrl+Q系コマンドの開始
             waitingForCtrlQ = true;
@@ -257,48 +210,22 @@ void CustomTextEdit::handleCtrlQ(QKeyEvent *event)
             }
             break;
         case Qt::Key_R: // Ctrl+Q, R または Ctrl+Q, Ctrl+R - ファイル先頭へ
-            {
-                QTextCursor cursor = textCursor();
-                cursor.movePosition(QTextCursor::Start);
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.moveToFileStart();
             break;
         case Qt::Key_C: // Ctrl+Q, C または Ctrl+Q, Ctrl+C - ファイル末尾へ
-            {
-                QTextCursor cursor = textCursor();
-                cursor.movePosition(QTextCursor::End);
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.moveToFileEnd();
             break;
         case Qt::Key_S: // Ctrl+Q, S または Ctrl+Q, Ctrl+S - 行頭へ
-            {
-                QTextCursor cursor = textCursor();
-                cursor.movePosition(QTextCursor::StartOfLine);
-                setTextCursor(cursor);
-            }
+            core.moveToRowStart();
             break;
         case Qt::Key_D: // Ctrl+Q, D または Ctrl+Q, Ctrl+D - 行末へ
-            {
-                QTextCursor cursor = textCursor();
-                cursor.movePosition(QTextCursor::EndOfLine);
-                setTextCursor(cursor);
-            }
+            core.moveToRowEnd();
             break;
         case Qt::Key_E: // Ctrl+Q, E または Ctrl+Q, Ctrl+E - 画面上端へ
-            {
-                QTextCursor cursor = cursorForPosition(QPoint(0, 0));
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.moveToScreenTop();
             break;
         case Qt::Key_X: // Ctrl+Q, X または Ctrl+Q, Ctrl+X - 画面下端へ
-            {
-                QTextCursor cursor = cursorForPosition(QPoint(0, viewport()->height()));
-                setTextCursor(cursor);
-                ensureCursorVisible();
-            }
+            core.moveToScreenBottom();
             break;
         }
     }
@@ -312,150 +239,24 @@ void CustomTextEdit::handleCtrlK(QKeyEvent *event)
     if (event->modifiers() == Qt::ControlModifier || event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
         case Qt::Key_B: // Ctrl+K, B または Ctrl+K, Ctrl+B - 選択開始
-            qDebug() << "Starting block selection at position:" << textCursor().position();
-            blockStartCursor = textCursor();
-            blockMode = true;
-            update();
+            core.beginBlock();
             break;
-            
         case Qt::Key_K: // Ctrl+K, K または Ctrl+K, Ctrl+K - 選択終了＋コピー
-            qDebug() << "Processing Ctrl+K+K - Copy and end selection";
-            if (blockMode) {
-                QTextCursor currentCursor = textCursor();
-                
-                // 選択範囲を決定
-                int startPos = qMin(blockStartCursor.position(), currentCursor.position());
-                int endPos = qMax(blockStartCursor.position(), currentCursor.position());
-                
-                qDebug() << "Block selection from" << startPos << "to" << endPos;
-                
-                // 選択範囲のテキストを取得
-                QTextCursor selectionCursor = blockStartCursor;
-                selectionCursor.setPosition(startPos);
-                selectionCursor.setPosition(endPos, QTextCursor::KeepAnchor);
-                
-                QString selectedText = selectionCursor.selectedText();
-                qDebug() << "Selected text length:" << selectedText.length();
-                
-                if (!selectedText.isEmpty()) {
-                    // クリップボードにコピー
-                    QApplication::clipboard()->setText(selectedText);
-                    
-                    // クリップボード履歴に追加
-                    clipboardHistory.prepend(selectedText);
-                    if (clipboardHistory.size() > 10) {
-                        clipboardHistory.removeLast();
-                    }
-                    currentClipboardIndex = 0;
-                    
-                    qDebug() << "Text copied to clipboard:" << selectedText.left(50) + "...";
-                }
-                
-                // ブロックモード終了
-                blockMode = false;
-                
-                // 選択解除
-                QTextCursor cursor = textCursor();
-                cursor.clearSelection();
-                setTextCursor(cursor);
-                
-                // 画面更新
-                update();
-                
-                qDebug() << "Block mode ended, selection cleared";
-                
-                // ステータス表示
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->statusBar()->showMessage("Block copied to clipboard", 2000);
-                }
-            } else {
-                qDebug() << "Ctrl+K+K pressed but not in block mode";
-                // ブロックモードでない場合の通常のコピー処理
-                if (textCursor().hasSelection()) {
-                    copy();
-                    QTextCursor cursor = textCursor();
-                    cursor.clearSelection();
-                    setTextCursor(cursor);
-                }
-            }
+            core.copyBlock();
             break;
-            
         case Qt::Key_C: // Ctrl+K, C または Ctrl+K, Ctrl+C - ペースト
-            if (!clipboardHistory.isEmpty()) {
-                QString textToPaste = clipboardHistory.at(currentClipboardIndex);
-                insertPlainText(textToPaste);
-                qDebug() << "Pasted from history index:" << currentClipboardIndex;
-            } else {
-                paste();
-            }
+            core.paste();
             break;
-            
         case Qt::Key_V: // Ctrl+K, V または Ctrl+K, Ctrl+V - ペースト＆履歴を戻す
-            if (!clipboardHistory.isEmpty()) {
-                QString textToPaste = clipboardHistory.at(currentClipboardIndex);
-                insertPlainText(textToPaste);
-                
-                // 履歴インデックスを進める
-                currentClipboardIndex = (currentClipboardIndex + 1) % clipboardHistory.size();
-                qDebug() << "Pasted and moved to history index:" << currentClipboardIndex;
-            } else {
-                paste();
-            }
+            core.pasteFromHistory();
             break;
-            
         case Qt::Key_Y: // Ctrl+K, Y または Ctrl+K, Ctrl+Y - 選択部分をカット
-            qDebug() << "Processing Ctrl+K+Y - Cut and end selection";
-            if (blockMode) {
-                QTextCursor currentCursor = textCursor();
-                
-                // 選択範囲を決定
-                int startPos = qMin(blockStartCursor.position(), currentCursor.position());
-                int endPos = qMax(blockStartCursor.position(), currentCursor.position());
-                
-                // 選択範囲のテキストを取得してカット
-                QTextCursor selectionCursor = blockStartCursor;
-                selectionCursor.setPosition(startPos);
-                selectionCursor.setPosition(endPos, QTextCursor::KeepAnchor);
-                
-                QString selectedText = selectionCursor.selectedText();
-                
-                if (!selectedText.isEmpty()) {
-                    // クリップボードにコピー
-                    QApplication::clipboard()->setText(selectedText);
-                    
-                    // クリップボード履歴に追加
-                    clipboardHistory.prepend(selectedText);
-                    if (clipboardHistory.size() > 10) {
-                        clipboardHistory.removeLast();
-                    }
-                    currentClipboardIndex = 0;
-                    
-                    // テキストを削除
-                    selectionCursor.removeSelectedText();
-                    
-                    qDebug() << "Text cut to clipboard:" << selectedText.left(50) + "...";
-                }
-                
-                // ブロックモード終了
-                blockMode = false;
-                update();
-                
-                // ステータス表示
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->statusBar()->showMessage("Block cut to clipboard", 2000);
-                }
-            } else {
-                // ブロックモードでない場合の通常のカット処理
-                if (textCursor().hasSelection()) {
-                    cut();
-                }
-            }
+            core.cutBlock();
             break;
         }
     }
 }
+
 void CustomTextEdit::resetTwoKeyMode()
 {
     waitingForCtrlQ = false;
@@ -467,7 +268,8 @@ void CustomTextEdit::paintEvent(QPaintEvent *event)
 {
     QTextEdit::paintEvent(event);
     
-    if (blockMode) {
+    if (core.isBlockMode()) {
+        const QTextCursor blockStartCursor = view.markCursor();
         QPainter painter(viewport());
         
         QTextCursor currentCursor = textCursor();
@@ -504,7 +306,7 @@ void CustomTextEdit::paintEvent(QPaintEvent *event)
 
 void CustomTextEdit::updateBlockSelection()
 {
-    if (blockMode) {
+    if (core.isBlockMode()) {
         update();
     }
 }
