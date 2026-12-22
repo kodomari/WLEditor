@@ -1,146 +1,197 @@
-# Claude Code セッション引き継ぎ情報
+# WLEditor 開発ガイド（Claude Code 用）
 
-このファイルは、新しいClaude Codeセッションでこのプロジェクトを継続する際の重要な情報をまとめています。
+このファイルは Claude Code が作業を始める前に必ず読むもの。前回セッションの引き継ぎ情報と、今回の開発方針をまとめてある。
 
-## 📋 プロジェクト基本情報
+## プロジェクト概要
+- WLEditor は C++ / Qt6 製のテキストエディタ（リポジトリ: kodomari/WLEditor、ライセンス GPL-3.0）
+- 目標は **Windows の秀丸エディタとほぼ同じキーバインド**（WordStar 系）で、Linux と Android 上で書けること
+- 仕様の正は次の2つ。食い違いがあればこちらを優先する
+  - キーバインド: `docs/keybindings.md`
+  - キー以外の機能（削除バッファ、文字コード、変換コマンドなど）: `docs/commands.md`
+- 仕様が曖昧なときは推測で実装せず、`docs/questions.md` に質問を書き出して、他の作業を先に進める
 
-- **プロジェクト名**: WLEditor
-- **種類**: WordStar風テキストエディタ
-- **言語**: C++ (Qt6)
-- **現在バージョン**: v1.3.0
-- **対応プラットフォーム**: Linux x64, Android ARM64
+## 現状（2026-12 時点）
+- 最終リリースは v1.3.0（Linux x64 版と Android ARM64 版。Android は実機で動作確認済み）
+- **実際のコードは `src/MainWindow.cpp`（約1400行）にほぼすべてが入っている。** 他は `MainWindow.h`、`main.cpp`、`android_main.cpp` のみ
+- `docs/` の既存資料（PROJECT_REQUIREMENTS.md など）には `src/core/TextEngine` や QML 版 UI があると書かれているが、**実在しない**。既存資料とコードが食い違う場合はコードを正とする
+- `docs/KEYMAP.md` は旧仕様。`docs/keybindings.md` に置き換えたら削除する
+- 現行コードで実装済み・引き継ぐもの
+  - Ctrl+K / Ctrl+Q の2段階キー（2打目は文字単体でも Ctrl+文字でも受け付ける。Android での Ctrl キー衝突の回避を兼ねているので、この挙動は必ず維持する）
+  - 10件のクリップボード履歴（Ctrl+K V）
+  - 折り返し幅の設定（View メニューとステータスバー）
+  - File メニューのアクセスキー（Alt+F → N / S / A）
 
-## 🎯 最新の状況（2025-07-11時点）
+## 対象プラットフォーム
+| プラットフォーム | 位置づけ | ビルド | 開発場所 |
+|---|---|---|---|
+| Linux ARM64 | 主ターゲット。最初に完成させる | CMake | この開発機（ローカル） |
+| Android ARM64 | 第2ターゲット | qmake（`wledit.pro`） | 別の x64 機 |
+| Linux x64 | 第3ターゲット | CMake | 別の x64 機 |
+| Windows | 今はやらない。ただし移植できる構造は保つ | — | — |
 
-### ✅ 完了済み
-1. **v1.3.0リリース**: WordStar Ctrl+K+Kブロックコピー修正
-2. **Android版成功**: Qt 6.5.3でクラッシュ問題解決、実機動作確認済み
-3. **GitHub Release更新**: 動作するAPKファイルをアップロード
-4. **ドキュメント整備**: 包括的な開発ガイド作成
+### Qt のバージョン（重要）
+- **Android は Qt 6.5.3 固定。Qt 6.9.1 は使用禁止**（NDK 25 との組み合わせでクラッシュする: `UnsatisfiedLinkError: cannot locate symbol "_ZTVNSt6__ndk13pmr25monotonic_buffer_resourceE"`）
+- **この ARM64 機（Orange Pi 5、Armbian / Ubuntu 26.04）の Qt は 6.10.2**。Android の 6.5.3 よりかなり新しい
+- コードは **Qt 6.5 で使える API だけ**を使う。Qt のドキュメントで「This function was introduced in Qt 6.6」以降と書かれた関数・クラスは使わない。迷ったら使わずに、6.5 にある書き方を選ぶ
+- 6.10 でビルドしたときに出る非推奨（deprecated）の警告は、6.5 でも使える代替がある場合だけ直す
+- 6.5.3 でビルドできるかは、GitHub Actions（`.github/workflows/build-qt653.yml`）が push のたびに x64 + Qt 6.5.3 で確認する。**push したら Actions の結果を `gh run list` / `gh run view` で確認し、失敗していたら直してから次の作業に進む**。チェックポイントは Actions が成功していることも条件にする
 
-### 📦 現在のリリース状態
-- **Linux版**: `wleditor-v1.3.0-linux-x64` (動作確認済み)
-- **Android版**: `wleditor-v1.3.0-qt653-android-arm64.apk` (実機動作確認済み)
+### ビルドシステムが2つあることに注意
+- Linux は `CMakeLists.txt`、Android は `wledit.pro`
+- **ソースファイルを追加・削除・改名したら、必ず両方に反映する**
 
-## ⚠️ 重要な技術的制約
+## 作業の進め方
 
-### Android開発
-- **Qt 6.9.1は絶対に使用禁止**: NDK 25との互換性問題でクラッシュ
-- **Qt 6.5.3を使用**: 安定動作確認済み
-- **qmakeを推奨**: CMakeより安定したビルド
-- **環境変数**: ANDROID_SDK_ROOT, ANDROID_NDK_ROOT の正確な設定が必要
+### ステップとチェックポイント
+作業は下のステップに分けて進める。各ステップには「完了条件」がある。
+完了条件をすべて満たしたら、そのステップの最後にある **チェックポイント** で人間に渡し、**OK をもらうまで次のステップに進まない**。
 
-### ビルド設定
+チェックポイントでやること:
+1. ビルドとテストがすべて通っていることを確認する
+2. コミットして push する
+3. 実行ファイルを `~/wleditor-builds/<ステップ名>-<コミットハッシュ>/` にコピーする（人間はこれを起動して試す）
+4. `docs/checklists/<ステップ名>.md` に、人間に試してほしい操作の一覧を書く（「この操作をしたら、こうなるはず」の形で、チェック欄付き）
+5. 「通知」の手順で連絡する。内容: ステップ名、ブランチとコミット、実行ファイルの場所、チェックリストの場所
+6. 作業を止めて、人間の返事を待つ。不具合の報告が来たら、直して同じチェックポイントをやり直す
+
+人間は、この ARM64 機に SSH の X11 転送やリモートデスクトップでつないで、実行ファイルを試す。
+
+### フェーズ1: Linux ARM64 で土台を作る
+
+**ステップ1-1: 現状の把握と、テストの足場**
+- 作業: 現行コードを、変更せずにこの ARM64 機でビルドして起動する。CMake にテストのターゲットを追加し、現行のキー動作を記録するテスト（ダイヤモンド移動、Ctrl+Q S / D / R / C、Ctrl+K B → K K でのコピー、Ctrl+K C での貼り付けなど）を書く。`.gitignore` を整備し、コミットされているビルド生成物を管理対象から外す
+- 完了条件: ARM64 でビルドと起動ができる / 追加したテストが全部通る / `docs/questions.md` に、ビルドで気づいた問題を書いた
+- **チェックポイント1-1**: 人間が起動し、v1.3.0 と同じように使えることを確認する
+
+**ステップ1-2: 中核部分の切り出し**
+- 作業: `MainWindow.cpp` から、バッファ操作とカーソル移動を Qt Core のみのクラスに切り出す。動作は一切変えない
+- 完了条件: 切り出した中核部分は、ウィジェットなしで単体テストできる / 1-1 のテストが変更なしで全部通る / CMake と `wledit.pro` の両方に新しいファイルが入っている
+- **チェックポイント1-2**: 人間が起動し、1-1 と動作が変わっていないことを確認する
+
+**ステップ1-3: キーマップエンジン**
+- 作業: キー割り当てを表（データ）で定義する仕組みを作り、現行の割り当てをすべてそこに移す。プラットフォームごとに表を上書きできるようにする。2段階キーの先頭キー（Ctrl+K、Ctrl+Q、Ctrl+O、Alt+F）はすべて同じ仕組みで扱う。メニューのポップアップは出さず、待ち状態はステータスバーに表示する。2打目は文字単体でも Ctrl+文字でも受け付ける
+- 完了条件: 現行のキー割り当てがすべて表から動いている / 2段階キーのテスト（正しい2打目、割り当てのない2打目で待ち状態が解除される、Ctrl 付きの2打目）が通る / 1-1 のテストが全部通る
+- **チェックポイント1-3**: 人間が起動し、すべてのキーが 1-2 と同じように動くことを確認する
+
+### フェーズ2: Android 実機確認と x64 版のビルド確認（x64 機で行う）
+- この ARM64 機では APK を作れないので、フェーズ2は x64 機で行う。x64 機でも Claude Code を使う場合は、同じリポジトリを clone してこのファイルに従う
+- **ARM64 機と x64 機で同時に作業しない。** 受け渡しは GitHub 経由で行う。ARM64 機側はフェーズ1の最後に push し、作業を止めてから x64 機に渡す
+- ARM64 機側の作業: 必要な手順と変更点を `docs/checklists/android-check.md` にまとめて push し、通知する
+- x64 機側の作業:
+  0. 「x64 機の環境」の章にあるステップ2-0（環境の確認）を済ませる。まだなら、それを先に行い、結果を人間に知らせる
+  1. **x64 Linux 版を CMake でビルドし、テストを実行する。** x64 機の Qt 6.5.3（デスクトップ版）を使う。これで「Qt 6.5.3 にない API を使っていないか」を確認する。ビルドが通らなければ、6.5.3 で使える書き方に直す
+  2. フェーズ1の成果を Android 版に組み込み、qmake で APK を作る
+- **チェックポイント2**:
+  - x64 Linux 版: 人間が起動し、ARM64 版と同じように動くことを確認する
+  - Android 版: 人間が実機で、Ctrl+キーと2段階キーが効くかを確認する。結果次第でキー入力処理を見直す
+
+### フェーズ3: キーバインドの「必須」を全部実装（Linux ARM64）
+- `docs/keybindings.md` の「必須」を、分類ごと（カーソル移動 → 削除・編集 → 選択・クリップボード → 検索・置換 → 表示・ファイル → マウス）に実装する
+- 分類ごとにチェックポイントを置く（チェックリストはその分類のキーの一覧）
+
+### フェーズ4: キー以外の機能（Linux ARM64）
+- `docs/commands.md` の優先度順（削除バッファ → 文字コード → 変換コマンド → …）に実装する。続けてキーバインドの「あれば」
+- 機能ごとにチェックポイントを置く
+
+### フェーズ5: 3プラットフォームの仕上げとリリース準備（x64 機で行う）
+- ARM64 機側でフェーズ4までを終えて push し、作業を止めてから x64 機に渡す
+- x64 機側の作業:
+  1. x64 Linux 版を CMake でビルドし、テストを全部通す（Qt 6.5.3）
+  2. Android 版を qmake でビルドし、APK を作る（Qt 6.5.3）
+  3. フェーズ3・4で追加した機能が、x64 版と Android 版でも動くかを確認するチェックリストを `docs/checklists/release.md` に書く
+- **チェックポイント5**: 人間が x64 版と Android 実機で、チェックリストに沿って確認する
+- リリース（タグ付け、GitHub Release への登録）は人間が行う。ARM64 版、x64 版、APK の3つを揃える
+
+今はやらないこと:
+- 秀丸マクロ言語の互換実装
+- ユーザースクリプト機能（将来 QJSEngine で検討）
+- キー操作の記録・再生（将来検討。再生キーは別途決める）
+- Windows / macOS 版、シンタックスハイライト、プラグイン、クラウド連携、協調編集など旧ToDoにあった項目
+
+## 設計方針
+- **中核部分（バッファ、カーソル、キーマップ、コマンド、削除バッファ、変換）は Qt Core のみで書く**。ウィジェットや OS に依存させない
+- **OS 依存の処理は専用の層に分離する**。対象: キー入力の差異、IME、ファイルアクセス（Android はストレージアクセスフレームワーク経由の URI）、クリップボード、ソフトウェアキーボード、フォント
+- 編集機能はすべて「コマンド」として登録し、キーマップやメニューからはコマンドを呼ぶ
+- 変換コマンドは、選択範囲があれば選択範囲に、なければ全体に適用し、1回の Undo で元に戻せること
+- 文字変換は Unicode 正規化（NFKC）に頼らず、変換表を明示的に持つ
+- ウィンドウタイトルかバージョン表示に、ビルドしたコミットのハッシュを出す
+- デバッグ用の `qDebug()` 出力は、整理の際にカテゴリ付きログ（`QLoggingCategory`）にまとめ、通常は出さない
+
+## テスト
+- テストは Qt Test で書き、ctest で実行する（テストターゲットは CMake 側に追加する）
+- キーバインドやコマンドを実装したら、仕様どおりに動くことを確かめるテストを同時に書く
+  - 中核部分のテスト: キー列を入力し、テキスト・カーソル位置・選択範囲を検証する
+  - ウィジェットのテスト: `QTest::keyClick` で実際のキーイベントを送る
+  - 変換コマンドのテスト: 変換前と変換後の文字列を比べる。`docs/commands.md` の例は全部テストにする
+- 実行コマンド:
+  ```bash
+  cmake --build build && QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+  ```
+
+## Git 運用
+- 作業は main ではなく feature ブランチで行う（例: `feature/keymap-engine`）
+- 1機能が動作し、ビルドとテストが通ったらコミットして origin に push する
+- テストが通らない状態で push しない
+- コミットメッセージは日本語で、何を変えたかを1行で書く
+- main へのマージと force push はしない（人間が行う）
+- ビルド生成物（`android/bin/` 以下、.dex、.so、.apk、`build/`）はコミットしない。`.gitignore` に入れる
+- パスワード、キーストア、トークンなどの秘密情報はリポジトリに書かない
+
+## 通知
+- チェックポイントに着いたとき、または作業が止まって人間の判断が必要なときは、次のコマンドで通知する:
+  ```bash
+  curl -s -d "WLEditor: <内容> (<ブランチ> <コミットハッシュ>)" ntfy.sh/$WLEDITOR_NTFY_TOPIC
+  ```
+- 通知には、何ができたか・何を試してほしいか・どのブランチとコミットかを含める
+- トピック名は環境変数 `WLEDITOR_NTFY_TOPIC` から読む。リポジトリに書き込まない
+
+## 環境変数
+マシンごとのパスは環境変数で指定し、スクリプトやドキュメントにパスを直接書かない。各マシンの `~/.bashrc` などで設定する。
+
+| 変数 | 内容 | 例 | 使うマシン |
+|---|---|---|---|
+| `WLEDITOR_NTFY_TOPIC` | 通知用の ntfy トピック名 | （秘密。リポジトリに書かない） | 全部 |
+| `QT_DESKTOP_DIR` | デスクトップ版 Qt のインストール先。ディストリの Qt を使う場合は未設定でよい | `$HOME/Qt/6.5.3/gcc_64` | x64 機 |
+| `QT_ANDROID_DIR` | Android 版 Qt のインストール先 | `$HOME/Qt/6.5.3/android_arm64_v8a` | x64 機 |
+| `ANDROID_SDK_ROOT` | Android SDK | `$HOME/Android/Sdk` | x64 機 |
+| `ANDROID_NDK_ROOT` | Android NDK（25.2 系） | `$ANDROID_SDK_ROOT/ndk/25.2.9519653` | x64 機 |
+
+作業を始めるとき、そのマシンで必要な変数が設定されているかを確認し、足りなければ人間に知らせる。
+
+## x64 機の環境（WSL2 を想定）
+x64 と Android の作業は、Windows 機の WSL2（Ubuntu）で行う予定。以前の N95 機の環境は、WSL 側で現行の v1.3.0 から x64 版と APK が作れることを確認するまで残す。
+
+- ソースは WSL 側のホーム（`~/`）に置く。`/mnt/c` の下には置かない（ビルドが遅くなる）
+- Qt 6.5.3 はデスクトップ版（gcc_64）と Android 版（android_arm64_v8a）の両方を入れる（aqtinstall で入れられる）
+- Android SDK と NDK 25.2 を入れる
+- 実機への APK の転送は、ワイヤレスデバッグ（Wi-Fi 経由の adb）か、APK ファイルを実機に送って入れる
+- x64 版の GUI は WSLg で表示される
+- この Windows 機は LLM 用に常時動いているので、WSL2 のメモリと CPU の上限を `.wslconfig` で決めておく（人間が設定する）
+
+フェーズ2に入る前に、x64 機で次を確認する（ステップ2-0）:
+1. 必要な環境変数がそろっている
+2. 現行の v1.3.0（main ブランチ）から、x64 版のビルドと起動ができる
+3. 現行の v1.3.0 から APK が作れ、実機で起動できる
+
+## Android ビルド手順（x64 機）
 ```bash
-# Android環境変数（重要）
-export ANDROID_NDK_ROOT=/home/kod/Android/Sdk/ndk/25.2.9519653
-export ANDROID_SDK_ROOT=/home/kod/Android/Sdk
-
-# Androidビルドコマンド
-/home/kod/Qt/6.5.3/android_arm64_v8a/bin/qmake wledit.pro -spec android-clang CONFIG+=release
+"$QT_ANDROID_DIR/bin/qmake" wledit.pro -spec android-clang CONFIG+=release
 make -j$(nproc)
 make apk
 ```
+- APK の署名に使うキーストアとそのパスワードはリポジトリの外で管理する
 
-## 🏗️ プロジェクト構造
+### よくある問題
+| 症状 | 対処 |
+|---|---|
+| `UnsatisfiedLinkError ... monotonic_buffer_resource` | Qt 6.9.1 を使っている。6.5.3 にする |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 署名が違う。`adb uninstall com.wleditor.app` してから入れ直す |
+| `Could not locate Android SDK build tools` | `ANDROID_SDK_ROOT` / `ANDROID_NDK_ROOT` を確認する |
 
-```
-WLEditor/
-├── src/
-│   ├── core/              # 共通エンジン（重要）
-│   │   ├── TextEngine.h   # WordStar機能インターフェース
-│   │   └── TextEngine.cpp # 実装
-│   ├── desktop/           # Linux版UI
-│   └── mobile/            # Android版UI
-├── android/               # Android設定
-├── docs/                  # ドキュメント（必読）
-│   ├── PROJECT_REQUIREMENTS.md     # プロジェクト要件
-│   ├── DEVELOPMENT_SETUP.md        # 開発環境設定
-│   └── ANDROID_BUILD_SUCCESS.md    # Android ビルド手順
-├── CMakeLists.txt         # Linux ビルド用
-├── wledit.pro            # Android ビルド用（推奨）
-└── mobile.qrc            # QMLリソース
-```
-
-## 🔧 開発時の必須確認事項
-
-### 新しいセッション開始時
-1. **ドキュメント確認**: `docs/PROJECT_REQUIREMENTS.md` を必読
-2. **Android環境**: Qt 6.5.3の使用確認
-3. **ビルドシステム**: AndroidはqmakeのみBuild systems for Android: qmake only
-4. **実機テスト**: Android版は必ず実機で確認
-
-### よくある問題と解決策
+## リリース手順（人間が行う）
 ```bash
-# Qt 6.9.1を使った場合のクラッシュ
-UnsatisfiedLinkError: cannot locate symbol "_ZTVNSt6__ndk13pmr25monotonic_buffer_resourceE"
-# → Qt 6.5.3を使用
-
-# APK署名エラー
-INSTALL_FAILED_UPDATE_INCOMPATIBLE
-# → 既存アプリをアンインストール: adb uninstall com.wleditor.app
-
-# Android SDK not found
-Could not locate Android SDK build tools
-# → 環境変数を正しく設定
-```
-
-## 📋 開発継続時のToDoリスト
-
-### 短期目標
-- [ ] ユーザーマニュアル作成
-- [ ] 大きなファイル処理の最適化
-- [ ] 自動テストの整備
-
-### 中期目標
-- [ ] Windows/macOS対応
-- [ ] シンタックスハイライト機能
-- [ ] プラグインシステム
-
-### 長期目標
-- [ ] クラウド連携
-- [ ] 協調編集機能
-- [ ] AI支援機能
-
-## 🔐 重要なファイル・認証情報
-
-### 署名ファイル
-- **keystore**: `wleditor-release-key.keystore`
-- **パスワード**: wleditor123
-- **場所**: プロジェクトルート
-
-### GitHub設定
-- **リポジトリ**: https://github.com/kodomari/WLEditor
-- **ブランチ**: main
-- **リリース**: v1.3.0が最新
-
-## 📚 必読ドキュメント優先順位
-
-1. **CLAUDE.md** (このファイル) - セッション引き継ぎ情報
-2. **docs/PROJECT_REQUIREMENTS.md** - プロジェクト全体像
-3. **docs/ANDROID_BUILD_SUCCESS.md** - Android開発手順
-4. **docs/DEVELOPMENT_SETUP.md** - 開発環境設定
-
-## 🚨 緊急時の対応
-
-### Android ビルドが失敗する場合
-1. Qt 6.5.3の使用確認
-2. 環境変数の設定確認
-3. qmakeの使用確認（CMakeではなく）
-4. `docs/ANDROID_BUILD_SUCCESS.md` の手順に従う
-
-### リリース時の手順
-```bash
-# 1. バージョンタグ
 git tag -a v1.x.x -m "Version 1.x.x"
-
-# 2. ビルド（Linux/Android）
-# 3. GitHub Release
+# Linux / Android をビルド
 gh release create v1.x.x --title "WLEditor v1.x.x"
-gh release upload v1.x.x wleditor-v1.x.x-linux-x64
-gh release upload v1.x.x wleditor-v1.x.x-android.apk
+gh release upload v1.x.x wleditor-v1.x.x-linux-arm64 wleditor-v1.x.x-linux-x64 wleditor-v1.x.x-android.apk
 ```
-
----
-
-**重要**: このプロジェクトでは、特にAndroid開発において技術的制約が多数あります。新しいセッションでは必ずこのファイルと関連ドキュメントを確認してから作業を開始してください。
