@@ -9,8 +9,8 @@
 |---|---|---|---|---|
 | 1-1 現状の把握とテストの足場 | 完了 | `feature/step1-1-test-base` | 2026-12-22 | コミット `4c0eae7`。ARM64（Qt 6.10.2）と Actions（Qt 6.5.3）でビルドとテストが成功。人間の確認も OK（`docs/checklists/step1-1.md`） |
 | 1-2 中核部分の切り出し | 完了 | `feature/step1-2-core` | 2026-12-23 | コミット `2d9a30e`。1-1 のテストは変更なしで成功（ARM64 と Actions の Qt 6.5.3）。人間の確認も OK（`docs/checklists/step1-2.md`） |
-| 1-3 キーマップエンジン | 確認待ち | `feature/step1-3-keymap` | 2026-12-23 | コミット `7be0ec8`。ARM64 と Actions（Qt 6.5.3）でテストが成功。残りは人間の確認（`docs/checklists/step1-3.md`） |
-| 2 Android 実機確認と x64 版 | 未着手 | | | Android 版のソースの有無を人間が N95 機で確認中（questions.md Q1） |
+| 1-3 キーマップエンジン | 完了 | `feature/step1-3-keymap` | 2026-12-23 | コミット `7be0ec8`。ARM64 と Actions（Qt 6.5.3）でテストが成功。人間の確認も OK（`docs/checklists/step1-3.md`） |
+| 2 Android 実機確認と x64 版 | 未着手 | `feature/step1-3-keymap` から分岐 | 2026-12-23 | 手順書 `docs/checklists/android-check.md` を作成。ARM64 機側は作業を止め、x64 機に渡す。Android 版をどのソースから作るかが未決（questions.md Q1） |
 | 3 キーバインドの「必須」 | 未着手 | | | |
 | 4 キー以外の機能 | 未着手 | | | |
 | 5 仕上げとリリース準備 | 未着手 | | | |
@@ -84,3 +84,20 @@
 - Ctrl+O → R（折り返し幅）は、先頭キー Ctrl+O を同じ仕組みで扱うために先に入れた
 - `tst_current_keys` のうち Alt+F の2件は、メニューのポップアップを前提にしていて仕様と矛盾するので書き換えた。他の33件は変更なしで通る
 - 確認方法: 今回変えていないキーについて、乱数で作った 31,500 操作で、本文・カーソル・Undo などの状態が v1.3.0 と一致した
+
+### 2026-12-23: 折り返された行での Ctrl+Q → S / D
+- 内容: S は見えている行の先頭、D は見えている行の最後の文字の後ろに止める
+- 現行: D で、カーソルが次の画面行の先頭に表示されることがある
+- 反映: フェーズ3の「カーソル移動」
+
+### 2026-12-23: 仕様にない現行のキーの扱い
+- 残す: Alt+F → O（開く）、W（新しいウィンドウで開く）、X（終了）、Alt+F4（終了）
+- 外す: Ctrl+T、F3、Ctrl+Shift+O。機能はメニューに残す（Ctrl+T の単語削除はメニューにないので、キーを外すと使えなくなる）
+- 反映: フェーズ3。`tst_current_keys` の `deleteWordRight` と `tst_key_handling` の `shortcutWorksOutsideEditor` も書き換える
+
+### 2026-12-23: 待ち状態の表示を短くする
+- 内容: `^Q` `^K` `^O` `Alt+F` のように、押したキーだけを表示する
+- 理由: ウィンドウの幅が狭いと、文が途中で切れる
+- 反映: フェーズ3
+
+上の3つは `docs/keybindings.md` に反映済み。
