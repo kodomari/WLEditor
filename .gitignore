@@ -49,3 +49,17 @@ wordstar-editor
 
 # Script files that might contain local paths
 makescript.sh
+
+# Android のビルド生成物（scripts/build-android-quick.sh などが作る）
+android/bin/
+android/src/main/jniLibs/
+*.dex
+*.so
+*.class
+*.arsc
+
+# リリース用の実行ファイル
+wleditor-v*-linux-*
+
+# 個人用の設定
+.claude/settings.local.json

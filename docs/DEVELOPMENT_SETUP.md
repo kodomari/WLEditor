@@ -87,7 +87,7 @@ make apk
 # APK署名
 $ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner sign \
   --ks wleditor-release-key.keystore \
-  --ks-pass pass:wleditor123 \
+  --ks-pass env:WLEDITOR_KS_PASS \
   android-build/build/outputs/apk/debug/android-build-debug.apk
 
 # インストール

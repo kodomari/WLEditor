@@ -34,6 +34,11 @@
 #include <QWidget>
 #include <QProcess>
 
+#include "TextEditView.h"
+#include "core/CommandRegistry.h"
+#include "core/EditorCore.h"
+#include "core/Keymap.h"
+
 class FindReplaceDialog;
 
 // カスタムテキストエディタクラス（WordStarキーバインド対応）
@@ -46,34 +51,30 @@ public:
     void setWrapWidth(int characters);
     int getWrapWidth() const { return wrapCharacters; }
 
+    // コマンドの一覧。キーマップから呼ばれる。ウィンドウ側のコマンドもここに加える
+    CommandRegistry &commands() { return commandRegistry; }
+    const Keymap &keymap() const { return keys.keymap(); }
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    bool event(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
-    bool eventFilter(QObject *obj, QEvent *event) override;
-    void paintEvent(QPaintEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
 
 private:
     void updateWrapWidth();
-    void handleCtrlQ(QKeyEvent *event);
-    void handleCtrlK(QKeyEvent *event);
-    void resetTwoKeyMode();
-    void updateBlockSelection();
+    void showWaitingState();
     
     int wrapCharacters;
     bool useCharacterWrap;
     
-    // 2段階キーバインド用
-    bool waitingForCtrlQ;
-    bool waitingForCtrlK;
-    QTimer *resetTimer;
+    // 編集機能の中核（カーソル移動、削除、ブロック選択、クリップボード履歴）
+    TextEditView view;
+    EditorCore core;
     
-    // 選択機能用
-    QTextCursor blockStartCursor;
-    bool blockMode;
-    
-    // クリップボード履歴
-    QStringList clipboardHistory;
-    int currentClipboardIndex;
+    // コマンドと、キー割り当て（2段階キーの待ち状態を含む）
+    CommandRegistry commandRegistry;
+    KeyDispatcher keys;
 };
 
 class MainWindow : public QMainWindow
@@ -113,6 +114,8 @@ private slots:
     void showPreferences();
 
 private:
+    void registerCommands();
+    void bindToCommand(QAction *action, const QString &command);
     void setupMenus();
     void setupStatusBar();
     void setupToolBar();

@@ -6,10 +6,21 @@ TARGET = wledit
 TEMPLATE = app
 
 SOURCES += \
+    src/core/CommandRegistry.cpp \
+    src/core/DefaultKeymap.cpp \
+    src/core/EditorCore.cpp \
+    src/core/Keymap.cpp \
+    src/core/TextNavigation.cpp \
     src/core/TextEngine.cpp \
     src/mobile/main.cpp
 
 HEADERS += \
+    src/core/CommandRegistry.h \
+    src/core/DefaultKeymap.h \
+    src/core/EditorCore.h \
+    src/core/EditorView.h \
+    src/core/Keymap.h \
+    src/core/TextNavigation.h \
     src/core/TextEngine.h
 
 RESOURCES += \
@@ -29,10 +40,12 @@ android {
 !android {
     SOURCES += \
         src/desktop/main.cpp \
-        src/desktop/MainWindow.cpp
+        src/desktop/MainWindow.cpp \
+        src/TextEditView.cpp
     
     HEADERS += \
-        src/desktop/MainWindow.h
+        src/desktop/MainWindow.h \
+        src/TextEditView.h
     
     QT += widgets
 }
