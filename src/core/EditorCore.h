@@ -56,7 +56,7 @@ private:
     Range blockRange() const;
     bool hasSelection() const;
     bool removeSelection();
-    void storeInClipboard(const QString &text);
+    void storeInClipboard(QString text);
     void endBlock();
 
     EditorView &m_view;

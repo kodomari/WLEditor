@@ -45,9 +45,15 @@ if(ANDROID)
 else()
     # 中核部分。Qt Core だけをリンクし、ウィジェットに依存できないようにする
     add_library(wledit_core STATIC
+        src/core/CommandRegistry.cpp
+        src/core/CommandRegistry.h
+        src/core/DefaultKeymap.cpp
+        src/core/DefaultKeymap.h
         src/core/EditorCore.cpp
         src/core/EditorCore.h
         src/core/EditorView.h
+        src/core/Keymap.cpp
+        src/core/Keymap.h
         src/core/TextNavigation.cpp
         src/core/TextNavigation.h
     )

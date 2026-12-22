@@ -47,6 +47,9 @@ public:
     // --- 表示位置（折り返しとスクロールを考慮したもの）---
     virtual int rowStart(int position) const = 0;
     virtual int rowEnd(int position) const = 0;
+    // 画面上の1行の終わり。折り返しの途中なら次の画面行の先頭と同じ位置、
+    // 段落の最後の画面行なら改行の直前（rowEnd と違い、折り返し位置の空白も含む）
+    virtual int rowLimit(int position) const = 0;
     virtual int visibleRowCount() const = 0;
     virtual int positionAtScreenTop() const = 0;
     virtual int positionAtScreenBottom() const = 0;
@@ -59,7 +62,7 @@ public:
 
     // --- 画面への通知 ---
     virtual void showMessage(const QString &message, int timeoutMs) = 0;
-    virtual void blockModeChanged() = 0;
+    virtual void blockModeChanged(bool active) = 0;
 };
 
 #endif // EDITORVIEW_H

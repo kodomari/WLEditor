@@ -95,6 +95,7 @@ public:
         const int end = p.start + int(p.text.size());
         return width ? qMin(rowStart(pos) + width, end) : end;
     }
+    int rowLimit(int pos) const override { return rowEnd(pos); }
     int visibleRowCount() const override { return visibleRows; }
     int positionAtScreenTop() const override { return screenTop; }
     int positionAtScreenBottom() const override { return screenBottom; }
@@ -109,7 +110,7 @@ public:
     void pasteClipboard() override { insertAtCursor(clipboard); }
 
     void showMessage(const QString &text, int) override { message = text; }
-    void blockModeChanged() override {}
+    void blockModeChanged(bool) override {}
 
 private:
     int nextRowStart(int pos) const
@@ -244,6 +245,44 @@ private slots:
         core.deletePreviousCharacter();
         core.deleteWordRight();
         QCOMPARE(view.body, QString());
+    }
+
+    void deleteRowOnWrappedText()
+    {
+        FakeView view("0123456789abcde\nnext", 3);
+        view.width = 10;
+        EditorCore core(view);
+        core.deleteRow(); // 折り返しの途中の行は、文字だけ
+        QCOMPARE(view.body, QString("abcde\nnext"));
+        QCOMPARE(view.position, 0);
+        core.deleteRow(); // 改行で終わる行は、改行ごと
+        QCOMPARE(view.body, QString("next"));
+        core.deleteRow();
+        QCOMPARE(view.body, QString());
+    }
+
+    void copyUsesPlainNewlines()
+    {
+        FakeView view("ab\ncd");
+        EditorCore core(view);
+        core.beginBlock();
+        core.moveToFileEnd();
+        core.copyBlock();
+        QCOMPARE(view.clipboard, QString("ab\ncd"));
+    }
+
+    void pasteIgnoresHistory()
+    {
+        FakeView view("a");
+        EditorCore core(view);
+        core.beginBlock();
+        core.moveRight();
+        core.cutBlock();
+        view.clipboard = "OTHER";
+        core.paste();
+        QCOMPARE(view.body, QString("OTHER"));
+        core.pasteFromHistory();
+        QCOMPARE(view.body, QString("OTHERa"));
     }
 
     void deletionRemovesSelection()

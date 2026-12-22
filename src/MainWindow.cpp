@@ -7,31 +7,32 @@
 #include <QRegularExpression>
 #include <QKeyEvent>
 #include <QScrollBar>
-#include <QTimer>
 #include <QApplication>
-#include <QClipboard>
-#include <QPainter>
-#include <QPaintEvent>
 #include <QProcess>
+#include <QInputMethodEvent>
+#include <QLoggingCategory>
+
+#include "core/DefaultKeymap.h"
+
+// キー入力の調査用。QT_LOGGING_RULES="wledit.keys.debug=true" で表示する
+Q_LOGGING_CATEGORY(lcKeys, "wledit.keys", QtWarningMsg)
 
 // CustomTextEdit実装
 CustomTextEdit::CustomTextEdit(QWidget *parent)
     : QTextEdit(parent)
     , wrapCharacters(80)
     , useCharacterWrap(true)
-    , waitingForCtrlQ(false)
-    , waitingForCtrlK(false)
     , view(this)
     , core(view)
+    , keys(defaultKeymap(currentKeymapPlatform()))
 {
     updateWrapWidth();
     setAcceptRichText(false);
     
-    // リセットタイマーの設定
-    resetTimer = new QTimer(this);
-    resetTimer->setSingleShot(true);
-    resetTimer->setInterval(3000);
-    connect(resetTimer, &QTimer::timeout, this, &CustomTextEdit::resetTwoKeyMode);
+    registerEditorCommands(commandRegistry, core);
+    
+    connect(this, &QTextEdit::cursorPositionChanged, this, [this] { view.refreshBlockHighlight(); });
+    connect(this, &QTextEdit::textChanged, this, [this] { view.refreshBlockHighlight(); });
 }
 
 void CustomTextEdit::setWrapWidth(int characters)
@@ -57,263 +58,75 @@ void CustomTextEdit::resizeEvent(QResizeEvent *event)
     updateWrapWidth();
 }
 
+static KeyStroke strokeFromEvent(const QKeyEvent *event)
+{
+    // テンキーなどの印は区別しない
+    const Qt::KeyboardModifiers mask = Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier;
+    return {event->key(), event->modifiers() & mask};
+}
+
+bool CustomTextEdit::event(QEvent *event)
+{
+    // キーマップで使う打鍵と、2打目を待つ間の打鍵は、メニューのアクセスキーや
+    // ショートカットに取られないようにして、keyPressEvent で受け取る
+    if (event->type() == QEvent::ShortcutOverride
+        && keys.wants(strokeFromEvent(static_cast<QKeyEvent *>(event)))) {
+        event->accept();
+        return true;
+    }
+    return QTextEdit::event(event);
+}
+
 void CustomTextEdit::keyPressEvent(QKeyEvent *event)
 {
-    // 🔧 一番最初に追加
-    qDebug() << "keyPressEvent: key=" << event->key() << "modifiers=" << event->modifiers();
+    const KeyStroke stroke = strokeFromEvent(event);
+    const bool wasWaiting = keys.isWaiting();
+    const KeyDispatcher::Outcome outcome = keys.press(stroke, event->isAutoRepeat());
+    qCDebug(lcKeys) << "key" << event->key() << event->modifiers() << "result" << int(outcome.result) << outcome.command;
     
-    // 🔧 Ctrl+キーの詳細ログ
-    if (event->modifiers() == Qt::ControlModifier) {
-        qDebug() << "=== CTRL KEY PRESSED ===";
-        qDebug() << "Key code:" << event->key() << "(" << QChar(event->key()).toLatin1() << ")";
-        qDebug() << "waitingForCtrlQ:" << waitingForCtrlQ;
-        qDebug() << "waitingForCtrlK:" << waitingForCtrlK;
-    }
-
-    // ESCキーでブロックモードキャンセル
-    if (event->key() == Qt::Key_Escape) {
-        if (core.cancelSelection()) {
-            return;
-        } else if (waitingForCtrlQ || waitingForCtrlK) {
-            resetTwoKeyMode();
-            return;
-        }
+    if (wasWaiting != keys.isWaiting()) {
+        showWaitingState();
     }
     
-    // 2段階キーバインドの処理
-    if (waitingForCtrlQ) {
-        MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-        if (mainWindow) {
-            mainWindow->statusBar()->showMessage("Processing Ctrl+Q command...", 1000);
-        }
-        handleCtrlQ(event);
+    switch (outcome.result) {
+    case KeyDispatcher::Result::Ignored:
+    case KeyDispatcher::Result::Waiting:
+    case KeyDispatcher::Result::Cancelled:
         return;
-    }
-    if (waitingForCtrlK) {
-        MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-        if (mainWindow) {
-            mainWindow->statusBar()->showMessage("Processing Ctrl+K command...", 1000);
+    case KeyDispatcher::Result::Command:
+        if (commandRegistry.execute(outcome.command)) {
+            return;
         }
-        handleCtrlK(event);
-        return;
-    }
-    
-    // Ctrl修飾子が押されている場合のWordStarキーバインド
-    if (event->modifiers() == Qt::ControlModifier) {
-        qDebug() << "=== ENTERING CTRL SWITCH ===";  // 🔧 追加
-        qDebug() << "About to check key:" << event->key();  // 🔧 追加
-        switch (event->key()) {
-        case Qt::Key_L: // Ctrl+L - 最後の検索を繰り返し
-            {
-                qDebug() << "Processing Ctrl+L";
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->wordstarFindNext();
-                }
-            }
-            return;
-        case Qt::Key_E: // 上へ
-            core.moveUp();
-            updateBlockSelection();
-            return;
-        case Qt::Key_S: // 左へ
-            core.moveLeft();
-            updateBlockSelection();
-            return;
-        case Qt::Key_D: // 右へ
-            core.moveRight();
-            updateBlockSelection();
-            return;
-        case Qt::Key_X: // 下へ
-            core.moveDown();
-            updateBlockSelection();
-            return;
-        case Qt::Key_R: // ページアップ
-            core.pageUp();
-            return;
-        case Qt::Key_C: // ページダウン
-            core.pageDown();
-            return;
-        case Qt::Key_G: // 右の文字を削除
-            core.deleteCharacter();
-            return;
-        case Qt::Key_H: // 左の文字を削除
-            core.deletePreviousCharacter();
-            return;
-        case Qt::Key_T: // 単語の右部分を削除
-            core.deleteWordRight();
-            return;
-        case Qt::Key_Y: // 行全体削除
-            core.deleteRow();
-            return;
-        case Qt::Key_A: // 単語の左へ
-            core.moveWordLeft();
-            return;
-        case Qt::Key_F: // 単語の右へ
-            core.moveWordRight();
-            return;
-       case Qt::Key_Q: // Ctrl+Q系コマンドの開始
-            waitingForCtrlQ = true;
-            resetTimer->start();
-            {
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->statusBar()->showMessage("Ctrl+Q pressed, waiting for second key...", 3000);
-                }
-            }
-            return;
-        case Qt::Key_K: // Ctrl+K系コマンドの開始
-            {
-    qDebug() << "*** CTRL+K CASE REACHED ***";
-    qDebug() << "Before setting waitingForCtrlK";  // 🔧 追加
-    waitingForCtrlK = true;
-    waitingForCtrlQ = false;
-    resetTimer->start();
-    qDebug() << "After setting waitingForCtrlK to:" << waitingForCtrlK;  // 🔧 追加
-    
-    MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-    if (mainWindow) {
-        mainWindow->statusBar()->showMessage("Ctrl+K pressed, waiting for second key...", 3000);
-    }
-    qDebug() << "About to return from Ctrl+K case";  // 🔧 追加
-    return;
-
-}
-        }
+        break;
+    case KeyDispatcher::Result::NotBound:
+        break;
     }
     
     // 通常のキー処理
     QTextEdit::keyPressEvent(event);
 }
 
-void CustomTextEdit::handleCtrlQ(QKeyEvent *event)
+void CustomTextEdit::inputMethodEvent(QInputMethodEvent *event)
 {
-    resetTwoKeyMode();
-    
-    // 🔧 修正: Ctrl修飾子の有無に関わらず処理
-    if (event->modifiers() == Qt::ControlModifier || event->modifiers() == Qt::NoModifier) {
-        switch (event->key()) {
-        case Qt::Key_F: // Ctrl+Q, F または Ctrl+Q, Ctrl+F - 検索ダイアログ
-            {
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->wordstarFind();
-                }
-            }
-            break;
-        case Qt::Key_A: // Ctrl+Q, A または Ctrl+Q, Ctrl+A - 置換ダイアログ  
-            {
-                MainWindow *mainWindow = qobject_cast<MainWindow*>(window());
-                if (mainWindow) {
-                    mainWindow->wordstarReplace();
-                }
-            }
-            break;
-        case Qt::Key_R: // Ctrl+Q, R または Ctrl+Q, Ctrl+R - ファイル先頭へ
-            core.moveToFileStart();
-            break;
-        case Qt::Key_C: // Ctrl+Q, C または Ctrl+Q, Ctrl+C - ファイル末尾へ
-            core.moveToFileEnd();
-            break;
-        case Qt::Key_S: // Ctrl+Q, S または Ctrl+Q, Ctrl+S - 行頭へ
-            core.moveToRowStart();
-            break;
-        case Qt::Key_D: // Ctrl+Q, D または Ctrl+Q, Ctrl+D - 行末へ
-            core.moveToRowEnd();
-            break;
-        case Qt::Key_E: // Ctrl+Q, E または Ctrl+Q, Ctrl+E - 画面上端へ
-            core.moveToScreenTop();
-            break;
-        case Qt::Key_X: // Ctrl+Q, X または Ctrl+Q, Ctrl+X - 画面下端へ
-            core.moveToScreenBottom();
-            break;
-        }
+    // 日本語入力などで文字が確定したら、2段階キーの待ちは解除する（文字はそのまま入れる）
+    if (keys.isWaiting() && !event->commitString().isEmpty()) {
+        keys.cancel();
+        showWaitingState();
     }
+    QTextEdit::inputMethodEvent(event);
 }
 
-void CustomTextEdit::handleCtrlK(QKeyEvent *event)
+void CustomTextEdit::showWaitingState()
 {
-    resetTwoKeyMode();
+    QMainWindow *mainWindow = qobject_cast<QMainWindow*>(window());
+    if (!mainWindow) return;
     
-    // 🔧 修正: Ctrl修飾子の有無に関わらず処理
-    if (event->modifiers() == Qt::ControlModifier || event->modifiers() == Qt::NoModifier) {
-        switch (event->key()) {
-        case Qt::Key_B: // Ctrl+K, B または Ctrl+K, Ctrl+B - 選択開始
-            core.beginBlock();
-            break;
-        case Qt::Key_K: // Ctrl+K, K または Ctrl+K, Ctrl+K - 選択終了＋コピー
-            core.copyBlock();
-            break;
-        case Qt::Key_C: // Ctrl+K, C または Ctrl+K, Ctrl+C - ペースト
-            core.paste();
-            break;
-        case Qt::Key_V: // Ctrl+K, V または Ctrl+K, Ctrl+V - ペースト＆履歴を戻す
-            core.pasteFromHistory();
-            break;
-        case Qt::Key_Y: // Ctrl+K, Y または Ctrl+K, Ctrl+Y - 選択部分をカット
-            core.cutBlock();
-            break;
-        }
-    }
-}
-
-void CustomTextEdit::resetTwoKeyMode()
-{
-    waitingForCtrlQ = false;
-    waitingForCtrlK = false;
-    resetTimer->stop();
-}
-
-void CustomTextEdit::paintEvent(QPaintEvent *event)
-{
-    QTextEdit::paintEvent(event);
-    
-    if (core.isBlockMode()) {
-        const QTextCursor blockStartCursor = view.markCursor();
-        QPainter painter(viewport());
-        
-        QTextCursor currentCursor = textCursor();
-        QTextCursor selectionCursor = blockStartCursor;
-        
-        int startPos = qMin(blockStartCursor.position(), currentCursor.position());
-        int endPos = qMax(blockStartCursor.position(), currentCursor.position());
-        
-        selectionCursor.setPosition(startPos);
-        selectionCursor.setPosition(endPos, QTextCursor::KeepAnchor);
-        
-        if (selectionCursor.hasSelection()) {
-            QList<QTextEdit::ExtraSelection> extraSelections;
-            QTextEdit::ExtraSelection selection;
-            
-            QColor lineColor = QColor(Qt::blue).lighter(160);
-            selection.format.setBackground(lineColor);
-            selection.cursor = selectionCursor;
-            extraSelections.append(selection);
-            
-            setExtraSelections(extraSelections);
-        }
-        
-        painter.setPen(QPen(Qt::blue, 2, Qt::DashLine));
-        QRect startRect = cursorRect(blockStartCursor);
-        painter.drawRect(startRect.x() - 2, startRect.y(), 4, startRect.height());
-        
-        painter.setPen(QPen(Qt::blue, 1));
-        painter.drawText(10, 20, "Block Mode - ESC to cancel, Ctrl+K,K to copy, Ctrl+K,Y to cut");
+    if (keys.isWaiting()) {
+        mainWindow->statusBar()->showMessage(
+            QString("%1 pressed, waiting for second key...").arg(keys.prefix().toString()));
     } else {
-        setExtraSelections(QList<QTextEdit::ExtraSelection>());
+        mainWindow->statusBar()->clearMessage();
     }
-}
-
-void CustomTextEdit::updateBlockSelection()
-{
-    if (core.isBlockMode()) {
-        update();
-    }
-}
-
-bool CustomTextEdit::eventFilter(QObject *obj, QEvent *event)
-{
-    return QTextEdit::eventFilter(obj, event);
 }
 
 // MainWindow実装
@@ -329,6 +142,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     setCentralWidget(textEditor);
     
+    registerCommands();
     setupMenus();
     setupToolBar();
     setupStatusBar();
@@ -360,6 +174,36 @@ MainWindow::~MainWindow()
     saveSettings();
 }
 
+void MainWindow::registerCommands()
+{
+    CommandRegistry &commands = textEditor->commands();
+    commands.add("file.new", [this] { newFile(); });
+    commands.add("file.open", [this] { openFile(); });
+    commands.add("file.openInNewWindow", [this] { openInNewWindow(); });
+    commands.add("file.save", [this] { saveFile(); });
+    commands.add("file.saveAs", [this] { saveAsFile(); });
+    commands.add("file.exit", [this] { close(); });
+    commands.add("search.find", [this] { wordstarFind(); });
+    commands.add("search.findNext", [this] { wordstarFindNext(); });
+    commands.add("search.replace", [this] { wordstarReplace(); });
+    commands.add("search.advanced", [this] { findReplace(); });
+    commands.add("view.wrapWidth", [this] { setWrapWidth(); });
+}
+
+// メニュー項目からコマンドを呼ぶ。1段階のキー割り当てがあれば、編集領域の外にフォーカスが
+// あるときも効くように、ショートカットとしても設定する
+void MainWindow::bindToCommand(QAction *action, const QString &command)
+{
+    connect(action, &QAction::triggered, this, [this, command] { textEditor->commands().execute(command); });
+    
+    const QList<KeyBinding> bindings = textEditor->keymap().bindings();
+    for (const KeyBinding &binding : bindings) {
+        if (binding.command == command && !binding.keys.contains(' ')) {
+            action->setShortcut(QKeySequence(binding.keys));
+        }
+    }
+}
+
 void MainWindow::setupMenus()
 {
     // ファイルメニュー
@@ -367,36 +211,34 @@ void MainWindow::setupMenus()
     
     newAction = new QAction("&New", this);
     newAction->setStatusTip("Create a new file");
-    connect(newAction, &QAction::triggered, this, &MainWindow::newFile);
+    bindToCommand(newAction, "file.new");
     fileMenu->addAction(newAction);
     
     openAction = new QAction("&Open", this);
     openAction->setStatusTip("Open an existing file");
-    connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
+    bindToCommand(openAction, "file.open");
     fileMenu->addAction(openAction);
     
-    openInNewWindowAction = new QAction("Open in &New Window", this);
-    openInNewWindowAction->setShortcut(QKeySequence("Ctrl+Shift+O"));
+    openInNewWindowAction = new QAction("Open in New &Window", this);
     openInNewWindowAction->setStatusTip("Open file in new window");
-    connect(openInNewWindowAction, &QAction::triggered, this, &MainWindow::openInNewWindow);
+    bindToCommand(openInNewWindowAction, "file.openInNewWindow");
     fileMenu->addAction(openInNewWindowAction);
     
     saveAction = new QAction("&Save", this);
     saveAction->setStatusTip("Save the current file");
-    connect(saveAction, &QAction::triggered, this, &MainWindow::saveFile);
+    bindToCommand(saveAction, "file.save");
     fileMenu->addAction(saveAction);
     
     saveAsAction = new QAction("Save &As...", this);
     saveAsAction->setStatusTip("Save the file with a new name");
-    connect(saveAsAction, &QAction::triggered, this, &MainWindow::saveAsFile);
+    bindToCommand(saveAsAction, "file.saveAs");
     fileMenu->addAction(saveAsAction);
     
     fileMenu->addSeparator();
     
     exitAction = new QAction("E&xit", this);
-    exitAction->setShortcut(QKeySequence("Alt+F4"));
     exitAction->setStatusTip("Exit the application");
-    connect(exitAction, &QAction::triggered, this, &QWidget::close);
+    bindToCommand(exitAction, "file.exit");
     fileMenu->addAction(exitAction);
     
     // 編集メニュー
@@ -444,29 +286,25 @@ void MainWindow::setupMenus()
     
     // WordStar風検索
     QAction *wordstarFindAction = new QAction("&Find (WordStar)...", this);
-    //wordstarFindAction->setShortcut(QKeySequence("Ctrl+Q,F"));
     wordstarFindAction->setStatusTip("WordStar style search (Ctrl+Q, F)");
-    connect(wordstarFindAction, &QAction::triggered, this, &MainWindow::wordstarFind);
+    bindToCommand(wordstarFindAction, "search.find");
     editMenu->addAction(wordstarFindAction);
     
     QAction *findNextAction = new QAction("Find &Next", this);
-    findNextAction->setShortcut(QKeySequence("Ctrl+L"));
     findNextAction->setStatusTip("Repeat last search (Ctrl+L)");
-    connect(findNextAction, &QAction::triggered, this, &MainWindow::wordstarFindNext);
+    bindToCommand(findNextAction, "search.findNext");
     editMenu->addAction(findNextAction);
     
     QAction *wordstarReplaceAction = new QAction("&Replace (WordStar)...", this);
-    //wordstarReplaceAction->setShortcut(QKeySequence("Ctrl+Q,A"));
     wordstarReplaceAction->setStatusTip("WordStar style replace (Ctrl+Q, A)");
-    connect(wordstarReplaceAction, &QAction::triggered, this, &MainWindow::wordstarReplace);
+    bindToCommand(wordstarReplaceAction, "search.replace");
     editMenu->addAction(wordstarReplaceAction);
     
     editMenu->addSeparator();
     
     findReplaceAction = new QAction("Find/Replace (&Advanced)...", this);
-    findReplaceAction->setShortcut(QKeySequence(Qt::Key_F3));
     findReplaceAction->setStatusTip("Advanced find and replace dialog (F3)");
-    connect(findReplaceAction, &QAction::triggered, this, &MainWindow::findReplace);
+    bindToCommand(findReplaceAction, "search.advanced");
     editMenu->addAction(findReplaceAction);
 
     // 表示メニュー
@@ -479,7 +317,7 @@ void MainWindow::setupMenus()
     
     QAction *wrapAction = new QAction("&Wrap Width...", this);
     wrapAction->setStatusTip("Set text wrap width");
-    connect(wrapAction, &QAction::triggered, this, &MainWindow::setWrapWidth);
+    bindToCommand(wrapAction, "view.wrapWidth");
     viewMenu->addAction(wrapAction);
     
     viewMenu->addSeparator();

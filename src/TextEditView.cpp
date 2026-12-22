@@ -1,5 +1,6 @@
 #include "TextEditView.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QApplication>
 #include <QClipboard>
 #include <QFontMetrics>
@@ -8,6 +9,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextEdit>
+#include <QTextLayout>
 
 TextEditView::TextEditView(QTextEdit *edit)
     : m_edit(edit)
@@ -123,6 +125,17 @@ int TextEditView::rowEnd(int position) const
     return cursor.position();
 }
 
+int TextEditView::rowLimit(int position) const
+{
+    const QTextBlock block = m_edit->document()->findBlock(position);
+    // まだレイアウトされていない段落なら、ここでレイアウトさせる
+    m_edit->document()->documentLayout()->blockBoundingRect(block);
+    const QTextLine line = block.layout()->lineForTextPosition(position - block.position());
+    if (!line.isValid())
+        return block.position() + block.length() - 1;
+    return block.position() + line.textStart() + line.textLength();
+}
+
 int TextEditView::visibleRowCount() const
 {
     return m_edit->viewport()->height() / QFontMetrics(m_edit->font()).height();
@@ -153,7 +166,20 @@ void TextEditView::showMessage(const QString &message, int timeoutMs)
         mainWindow->statusBar()->showMessage(message, timeoutMs);
 }
 
-void TextEditView::blockModeChanged()
+void TextEditView::blockModeChanged(bool active)
 {
-    m_edit->update();
+    m_blockActive = active;
+    refreshBlockHighlight();
+}
+
+void TextEditView::refreshBlockHighlight()
+{
+    QList<QTextEdit::ExtraSelection> selections;
+    if (m_blockActive && mark() != cursorPosition()) {
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = cursorSelecting(mark(), cursorPosition());
+        selection.format.setBackground(QColor(Qt::blue).lighter(160));
+        selections.append(selection);
+    }
+    m_edit->setExtraSelections(selections);
 }

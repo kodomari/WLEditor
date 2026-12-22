@@ -78,15 +78,16 @@ void EditorCore::deleteWordRight()
 
 void EditorCore::deleteRow()
 {
+    // 画面上の1行だけを消す。改行で終わる行なら改行ごと、折り返しの途中なら文字だけ
     const int position = m_view.cursorPosition();
+    const EditorView::Paragraph paragraph = m_view.paragraphAt(position);
+    const int paragraphEnd = paragraph.start + int(paragraph.text.size());
     const int start = m_view.rowStart(position);
-    const int end = m_view.rowEnd(position);
+    int end = m_view.rowLimit(position);
+    if (end == paragraphEnd && end < m_view.length())
+        ++end;
     if (start != end)
         m_view.removeText(start, end);
-
-    // 行の後ろの1文字（ふつうは改行）も消す。
-    // 折り返しの途中の行では次の行の1文字を消してしまう。ステップ1-3で直す（docs/progress.md）
-    m_view.removeNextCharacter(start);
 }
 
 // --- ブロック選択とクリップボード ---
@@ -95,7 +96,7 @@ void EditorCore::beginBlock()
 {
     m_view.setMark(m_view.cursorPosition());
     m_blockMode = true;
-    m_view.blockModeChanged();
+    m_view.blockModeChanged(true);
 }
 
 void EditorCore::copyBlock()
@@ -113,7 +114,7 @@ void EditorCore::copyBlock()
         storeInClipboard(m_view.textBetween(range.start, range.end));
     m_blockMode = false;
     m_view.clearSelection();
-    m_view.blockModeChanged();
+    m_view.blockModeChanged(false);
     m_view.showMessage(QStringLiteral("Block copied to clipboard"), MessageTimeoutMs);
 }
 
@@ -136,19 +137,17 @@ void EditorCore::cutBlock()
 
 void EditorCore::paste()
 {
-    // 履歴があれば履歴を優先する。ステップ1-3以降で、常に普通のクリップボードから
-    // 貼り付けるように直す（docs/progress.md）
-    if (m_clipboardHistory.isEmpty())
-        m_view.pasteClipboard();
-    else
-        m_view.insertAtCursor(m_clipboardHistory.at(m_historyIndex));
+    m_view.pasteClipboard();
 }
 
 void EditorCore::pasteFromHistory()
 {
-    paste();
-    if (!m_clipboardHistory.isEmpty())
-        m_historyIndex = (m_historyIndex + 1) % int(m_clipboardHistory.size());
+    if (m_clipboardHistory.isEmpty()) {
+        m_view.pasteClipboard();
+        return;
+    }
+    m_view.insertAtCursor(m_clipboardHistory.at(m_historyIndex));
+    m_historyIndex = (m_historyIndex + 1) % int(m_clipboardHistory.size());
 }
 
 bool EditorCore::cancelSelection()
@@ -185,8 +184,11 @@ bool EditorCore::removeSelection()
     return true;
 }
 
-void EditorCore::storeInClipboard(const QString &text)
+void EditorCore::storeInClipboard(QString text)
 {
+    // 他のアプリでも改行になるよう、段落と行の区切りを普通の改行にする
+    text.replace(QChar(QChar::ParagraphSeparator), QLatin1Char('\n'));
+    text.replace(QChar(QChar::LineSeparator), QLatin1Char('\n'));
     m_view.setClipboardText(text);
     m_clipboardHistory.prepend(text);
     if (m_clipboardHistory.size() > MaxClipboardHistory)
@@ -197,5 +199,5 @@ void EditorCore::storeInClipboard(const QString &text)
 void EditorCore::endBlock()
 {
     m_blockMode = false;
-    m_view.blockModeChanged();
+    m_view.blockModeChanged(false);
 }

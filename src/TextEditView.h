@@ -13,7 +13,8 @@ class TextEditView : public EditorView
 public:
     explicit TextEditView(QTextEdit *edit);
 
-    QTextCursor markCursor() const { return m_mark; }
+    // ブロック選択の範囲に色を付け直す。カーソルや本文が変わったときに呼ぶ
+    void refreshBlockHighlight();
 
     int length() const override;
     Paragraph paragraphAt(int position) const override;
@@ -34,6 +35,7 @@ public:
 
     int rowStart(int position) const override;
     int rowEnd(int position) const override;
+    int rowLimit(int position) const override;
     int visibleRowCount() const override;
     int positionAtScreenTop() const override;
     int positionAtScreenBottom() const override;
@@ -44,7 +46,7 @@ public:
     void pasteClipboard() override;
 
     void showMessage(const QString &message, int timeoutMs) override;
-    void blockModeChanged() override;
+    void blockModeChanged(bool active) override;
 
 private:
     QTextCursor cursorAt(int position) const;
@@ -52,6 +54,7 @@ private:
 
     QTextEdit *m_edit;
     QTextCursor m_mark; // 本文の編集に合わせて自動でずれる
+    bool m_blockActive = false;
 };
 
 #endif // TEXTEDITVIEW_H
