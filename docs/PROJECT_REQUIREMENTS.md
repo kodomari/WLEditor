@@ -111,7 +111,7 @@ gh release upload v1.x.x wleditor-v1.x.x-android-arm64.apk
 
 ### 環境設定
 - **Android SDK/NDK**: 正確なパス設定が必要
-- **keystoreファイル**: `wleditor-release-key.keystore` (パスワード: wleditor123)
+- **keystoreファイル**: `wleditor-release-key.keystore` (パスワード: （リポジトリには書かない）)
 
 ## 🐛 既知の問題
 

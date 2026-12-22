@@ -86,7 +86,7 @@ make apk
 # APK署名
 /home/kod/Android/Sdk/build-tools/34.0.0/apksigner sign \
   --ks wleditor-release-key.keystore \
-  --ks-pass pass:wleditor123 \
+  --ks-pass env:WLEDITOR_KS_PASS \
   wleditor-v1.3.0-qt653-android-arm64.apk
 ```
 

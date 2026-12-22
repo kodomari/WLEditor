@@ -5,12 +5,8 @@ ARM64 機でのフェーズ1が終わったので、x64 機で続きを行うた
 - 元にするブランチ: `feature/step1-3-keymap`（フェーズ1の成果が全部入っている。main にはまだ入っていない）
 - x64 機で作業している間、ARM64 機では作業しない。受け渡しは GitHub で行う
 
-## 0. 始める前に決めること
-**Android 版をどのソースから作るか**（`docs/questions.md` の Q1）。
-- 案A: Linux 版と同じ画面（Qt Widgets）を使う（おすすめ）
-- 案B: v1.3.0 の QML 版のソースを N95 機から持ってくる
-
-手順3は案A で書いてある。案B の場合は、先に N95 機のソースをリポジトリに入れてから、手順を書き直す。手順1と2は、どちらの案でも同じ。
+## 0. 方針
+Android 版は、Linux 版と同じ画面（Qt Widgets）で作る（2026-12-23 に決定。`docs/progress.md`）。v1.3.0 の QML 版のソースは使わない。
 
 ## 1. フェーズ1で変わったこと
 | 場所 | 内容 |
@@ -56,7 +52,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 - [ ] テスト6本が全部通る
 - [ ] `./build/wledit` を起動し、`docs/checklists/step1-3.md` の項目が ARM64 版と同じように動く（WSLg で画面が出るので、VNC は不要）
 
-## 3. Android 版を作る（案A）
+## 3. Android 版を作る
 ### `wledit.pro` を今のソースに合わせる
 次の内容にする。Linux 向けには、同じソースの並びで ARM64 機の qmake（Qt 6.10.2）でビルドと起動ができた。Android 向けの部分は未確認。
 ```pro
@@ -112,7 +108,8 @@ find . -name '*.apk'
 ```
 - [ ] APK ができる
 - [ ] 署名して実機に入れ、起動できる
-  - 署名のキーストアとパスワードは、リポジトリに書かない
+  - 署名のキーストアとパスワードは、リポジトリに書かない。`apksigner` には `--ks-pass env:WLEDITOR_KS_PASS` で環境変数から渡す
+  - 以前文書に書かれていたパスワードは公開されていたので使わない。変更してから署名する
   - `INSTALL_FAILED_UPDATE_INCOMPATIBLE` が出たら、v1.3.0 をアンインストールしてから入れる
 - [ ] ビルドで作られたファイルが `git status` に出てこない（出たら `.gitignore` に足す）
 
