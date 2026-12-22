@@ -64,4 +64,10 @@ else()
         install(FILES icons/ubuntu/32x32.png DESTINATION share/icons/hicolor/32x32/apps RENAME wledit.png)
         install(FILES icons/ubuntu/16x16.png DESTINATION share/icons/hicolor/16x16/apps RENAME wledit.png)
     endif()
+
+    # テスト（ctest で実行する。-DBUILD_TESTING=OFF で外せる）
+    include(CTest)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
 endif()
